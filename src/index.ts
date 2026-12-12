@@ -1,3 +1,8 @@
+export {
+  downloadWordBackup,
+  type BackupDownloadDependencies,
+  type LocalBackup,
+} from './backup.js';
 export { buildAuthConfig, type AuthConfig } from './config.js';
 export {
   driveChildrenPath,
@@ -36,3 +41,21 @@ export {
   type WordDocumentSection,
   type WordMetadataEntry,
 } from './word.js';
+export {
+  applyWordXmlEdits,
+  exportDriveItemPdf,
+  extractWordOutline,
+  patchWordDocumentBytes,
+  readRemoteWordDocument,
+  safeEditRemoteWordDocument,
+  WordETagConflictError,
+  type AppliedWordEdit,
+  type PdfExportResult,
+  type RemoteWordDocument,
+  type SafeWordEditResult,
+  type WordDocumentOutline,
+  type WordEditDependencies,
+  type WordEditOperation,
+  type WordOutlineParagraph,
+  type WordParagraphLocation,
+} from './word-edit.js';

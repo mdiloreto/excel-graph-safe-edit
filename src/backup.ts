@@ -19,6 +19,7 @@ interface DriveItemMetadata {
   id: string;
   name?: string;
   webUrl?: string;
+  eTag?: string;
 }
 
 export interface LocalBackup {
@@ -30,6 +31,7 @@ export interface LocalBackup {
     name?: string;
     webUrl?: string;
     driveId?: string;
+    eTag?: string;
   };
 }
 
@@ -41,6 +43,7 @@ const BACKUP_TRANSPORT_DEADLINES: TransportDeadlines = {
   cleanupMilliseconds: 1000,
 };
 const REQUIRED_XLSX_ENTRIES = new Set(['[Content_Types].xml', 'xl/workbook.xml']);
+const REQUIRED_DOCX_ENTRIES = new Set(['[Content_Types].xml', '_rels/.rels', 'docProps/core.xml', 'word/document.xml']);
 
 export interface BackupDownloadDependencies {
   metadata: (config: AuthConfig, path: string) => Promise<DriveItemMetadata>;
@@ -55,17 +58,27 @@ const defaultBackupDependencies: BackupDownloadDependencies = {
   fetch: (url, options) => fetch(url, options),
 };
 
+function formatBackupFileName(
+  name: string | undefined,
+  defaultName: string,
+  backupExtension: 'xlsx' | 'docx',
+  timestamp = new Date(),
+  nonce = randomBytes(12).toString('hex'),
+): string {
+  const safeNonce = nonce.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || randomBytes(12).toString('hex');
+  const suffix = `.${timestamp.toISOString().replace(/[:.]/g, '-')}.${safeNonce}.backup.${backupExtension}`;
+  const sourceName = basename(name ?? defaultName).replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+|\.+$/g, '');
+  const maxSourceLength = MAX_BACKUP_FILE_NAME_LENGTH - suffix.length;
+  const safeName = (sourceName || defaultName).slice(0, Math.max(1, maxSourceLength));
+  return `${safeName}${suffix}`;
+}
+
 export function backupFileName(
   name: string | undefined,
   timestamp = new Date(),
   nonce = randomBytes(12).toString('hex'),
 ): string {
-  const safeNonce = nonce.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || randomBytes(12).toString('hex');
-  const suffix = `.${timestamp.toISOString().replace(/[:.]/g, '-')}.${safeNonce}.backup.xlsx`;
-  const sourceName = basename(name ?? 'workbook.xlsx').replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+|\.+$/g, '');
-  const maxSourceLength = MAX_BACKUP_FILE_NAME_LENGTH - suffix.length;
-  const safeName = (sourceName || 'workbook.xlsx').slice(0, Math.max(1, maxSourceLength));
-  return `${safeName}${suffix}`;
+  return formatBackupFileName(name, 'workbook.xlsx', 'xlsx', timestamp, nonce);
 }
 
 export function hasXlsxSignature(header: Uint8Array): boolean {
@@ -78,6 +91,15 @@ export async function validateBackupFile(path: string): Promise<{ bytes: number;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(message.replace('OOXML entry is missing:', 'XLSX entry is missing:'));
+  }
+}
+
+async function validateWordBackupFile(path: string): Promise<{ bytes: number; sha256: string }> {
+  try {
+    return await validateOoxmlFile(path, REQUIRED_DOCX_ENTRIES, 'Backup');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(message.replace('OOXML entry is missing:', 'DOCX entry is missing:'));
   }
 }
 
@@ -163,12 +185,18 @@ async function writeBoundedResponse(
   }
 }
 
-export async function downloadBackup(
+interface OoxmlBackupOptions {
+  validate: (path: string) => Promise<{ bytes: number; sha256: string }>;
+  fileNameFactory: (name: string | undefined) => string;
+}
+
+async function downloadOoxmlBackup(
   config: AuthConfig,
   itemId: string,
-  dir = BACKUP_DIR,
-  driveId?: string,
-  dependencies: BackupDownloadDependencies = defaultBackupDependencies,
+  dir: string,
+  driveId: string | undefined,
+  dependencies: BackupDownloadDependencies,
+  options: OoxmlBackupOptions,
 ): Promise<LocalBackup> {
   const deadlines = resolveTransportDeadlines(BACKUP_TRANSPORT_DEADLINES, dependencies.deadlines);
   await ensureBackupDirectory(dir);
@@ -191,13 +219,19 @@ export async function downloadBackup(
   try {
     await writeBoundedResponse(tempPath, response, deadlines);
     await chmod(tempPath, 0o600);
-    const validation = await validateBackupFile(tempPath);
-    const finalPath = await publishBackupFile(tempPath, dir, metadata.name);
+    const validation = await options.validate(tempPath);
+    const finalPath = await publishBackupFile(tempPath, dir, metadata.name, options.fileNameFactory);
     return {
       path: finalPath,
       bytes: validation.bytes,
       sha256: validation.sha256,
-      item: { id: metadata.id, name: metadata.name, webUrl: metadata.webUrl, driveId },
+      item: {
+        id: metadata.id,
+        name: metadata.name,
+        webUrl: metadata.webUrl,
+        driveId,
+        ...(metadata.eTag !== undefined ? { eTag: metadata.eTag } : {}),
+      },
     };
   } catch (error) {
     try {
@@ -209,4 +243,30 @@ export async function downloadBackup(
     }
     throw error;
   }
+}
+
+export async function downloadBackup(
+  config: AuthConfig,
+  itemId: string,
+  dir = BACKUP_DIR,
+  driveId?: string,
+  dependencies: BackupDownloadDependencies = defaultBackupDependencies,
+): Promise<LocalBackup> {
+  return downloadOoxmlBackup(config, itemId, dir, driveId, dependencies, {
+    validate: validateBackupFile,
+    fileNameFactory: (name) => backupFileName(name),
+  });
+}
+
+export async function downloadWordBackup(
+  config: AuthConfig,
+  itemId: string,
+  dir = BACKUP_DIR,
+  driveId?: string,
+  dependencies: BackupDownloadDependencies = defaultBackupDependencies,
+): Promise<LocalBackup> {
+  return downloadOoxmlBackup(config, itemId, dir, driveId, dependencies, {
+    validate: validateWordBackupFile,
+    fileNameFactory: (name) => formatBackupFileName(name, 'document.docx', 'docx'),
+  });
 }
