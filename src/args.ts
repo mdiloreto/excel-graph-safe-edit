@@ -5,6 +5,7 @@ export interface CliArgs {
   scope?: string[];
   port?: string;
   no_persist?: boolean;
+  read_only?: boolean;
   json?: boolean;
   help?: boolean;
   item_id?: string;
@@ -22,7 +23,7 @@ export interface CliArgs {
   cache_path?: string;
 }
 
-const BOOLEAN_OPTIONS = new Set<keyof CliArgs>(['no_persist', 'json', 'help']);
+const BOOLEAN_OPTIONS = new Set<keyof CliArgs>(['no_persist', 'read_only', 'json', 'help']);
 const VALUE_OPTIONS = new Set<keyof CliArgs>([
   'client_id',
   'authority',
@@ -77,6 +78,7 @@ export function parseArgs(argv: string[]): CliArgs {
       if (inlineValue !== undefined) throw new Error(`Option --${rawKey} does not accept a value`);
       occurrences.set(key, (occurrences.get(key) ?? 0) + 1);
       if (key === 'no_persist') args.no_persist = true;
+      else if (key === 'read_only') args.read_only = true;
       else if (key === 'json') args.json = true;
       else if (key === 'help') args.help = true;
       continue;

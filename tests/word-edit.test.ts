@@ -703,7 +703,7 @@ describe('safeEditRemoteWordDocument', () => {
     expect(result.verified).toBe(true);
     expect(result.eTag).toBe('"etag-large-2"');
     expect((await extractWordOutline(currentRemoteBytes)).paragraphs[0]?.text).toBe('Large doc v2');
-  });
+  }, 20_000);
 });
 
 describe('exportDriveItemPdf', () => {

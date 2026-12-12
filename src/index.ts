@@ -59,3 +59,9 @@ export {
   type WordOutlineParagraph,
   type WordParagraphLocation,
 } from './word-edit.js';
+export {
+  createMcpServer,
+  startMcpStdioServer,
+  type McpServerOptions,
+  type McpToolDependencies,
+} from './mcp.js';

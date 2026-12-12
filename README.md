@@ -1,6 +1,112 @@
 # Excel Graph Safe Edit
 
-TypeScript CLI and ESM package for backup-first Excel edits and create-or-verify-identical file uploads through Microsoft Graph.
+TypeScript **MCP Server**, **CLI**, and **ESM package** for safe, backup-first Excel and Word editing plus create-or-verify-identical file uploads through Microsoft Graph on OneDrive and SharePoint.
+
+## MCP Server
+
+`excel-graph-safe-edit` exposes a `stdio` Model Context Protocol (MCP) server via either the dedicated `excel-graph-safe-edit-mcp` binary or `excel-graph-safe-edit mcp`.
+
+Before starting the MCP server, authenticate once in a terminal so a cached token is available (the MCP server always runs non-interactively and never opens a browser or writes auth prompts to `stdout`):
+
+```bash
+export EXCEL_GRAPH_CLIENT_ID="<public-client-app-id>"
+npx excel-graph-safe-edit login
+```
+
+Pass `--read-only` (or set `EXCEL_GRAPH_READ_ONLY=1`) to expose only the 8 read-only/local-export tools and omit all 4 remote write tools at the MCP server layer. (Note: `login` still requests the package's default `User.Read` and `Files.ReadWrite` scopes unless customized in code.)
+
+### OpenCode
+
+Add to `opencode.json`:
+
+```json
+{
+  "mcp": {
+    "excel-graph-safe-edit": {
+      "type": "local",
+      "command": ["npx", "-y", "excel-graph-safe-edit-mcp"],
+      "environment": {
+        "EXCEL_GRAPH_CLIENT_ID": "<public-client-app-id>"
+      }
+    }
+  }
+}
+```
+
+For read-only mode, change `"command"` to `["npx", "-y", "excel-graph-safe-edit-mcp", "--read-only"]`.
+
+### Claude Code
+
+```bash
+claude mcp add excel-graph-safe-edit \
+  -e EXCEL_GRAPH_CLIENT_ID="<public-client-app-id>" \
+  -- npx -y excel-graph-safe-edit-mcp
+```
+
+Add `--read-only` at the end of the command for read-only mode.
+
+### Claude Desktop
+
+Add to `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "excel-graph-safe-edit": {
+      "command": "npx",
+      "args": ["-y", "excel-graph-safe-edit-mcp"],
+      "env": {
+        "EXCEL_GRAPH_CLIENT_ID": "<public-client-app-id>"
+      }
+    }
+  }
+}
+```
+
+### Cursor
+
+Add to `.cursor/mcp.json` (or `~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "excel-graph-safe-edit": {
+      "command": "npx",
+      "args": ["-y", "excel-graph-safe-edit-mcp"],
+      "env": {
+        "EXCEL_GRAPH_CLIENT_ID": "<public-client-app-id>"
+      }
+    }
+  }
+}
+```
+
+### MCP Tools
+
+| Tool | Mode | Safety Guarantees |
+| --- | --- | --- |
+| `drive_whoami` | Read-only | Reads `/me` and `/me/drive` metadata only. |
+| `drive_search` | Read-only | Searches the signed-in user's OneDrive only. |
+| `drive_get_metadata` | Read-only | Reads DriveItem metadata (including `eTag`) by `itemId` or OneDrive `path`. |
+| `excel_list_worksheets` | Read-only | Lists worksheets in a workbook. |
+| `excel_list_tables` | Read-only | Lists tables in a worksheet. |
+| `excel_read_range` | Read-only | Reads values, formulas, and text for a bounded range. |
+| `word_read_document` | Read-only | Downloads, validates OOXML, and returns `eTag`, SHA-256, and indexed paragraph outline. |
+| `drive_export_pdf` | Read-only (local export) | Reads PDF from Graph and writes exclusively to a new local file (`O_EXCL`, never overwrites). |
+| `excel_patch_range` | Write (omitted in `--read-only`) | Downloads verified local XLSX backup first, enforces <=10,000 cells, and verifies every written cell post-PATCH. |
+| `word_edit_document` | Write (omitted in `--read-only`) | Downloads verified local DOCX backup first, enforces `If-Match` `eTag` concurrency, performs surgical OOXML edits, and verifies remote SHA-256/bytes post-upload. |
+| `word_create_document` | Write (omitted in `--read-only`) | Generates deterministic DOCX and uploads with no-overwrite create-or-verify-identical semantics. |
+| `drive_upload_file` | Write (omitted in `--read-only`) | Reads a private non-symlink local file and uploads with no-overwrite create-or-verify-identical semantics. |
+
+## Microsoft Entra ID App Registration
+
+1. Open the [Microsoft Entra admin center](https://entra.microsoft.com/) and go to **App registrations** -> **New registration**.
+2. Choose **Supported account types**:
+   - **Personal Microsoft accounts only** (default authority `https://login.microsoftonline.com/consumers`), or
+   - **Accounts in this organizational directory only** / **Accounts in any organizational directory** for work/school accounts (set `EXCEL_GRAPH_AUTHORITY="https://login.microsoftonline.com/<tenant-id>"` or `.../organizations`).
+3. Under **Authentication**, add a **Mobile and desktop applications** redirect URI: `http://localhost` (loopback PKCE callback). Enable **Allow public client flows** if you plan to use Device Code login with `--cache-key-file`.
+4. Under **API permissions** -> **Microsoft Graph** -> **Delegated permissions**, add `User.Read`, `offline_access`, and `Files.ReadWrite` (add `Sites.ReadWrite.All` via `--scope` if accessing SharePoint sites beyond default OneDrive permissions).
+5. Copy the **Application (client) ID** and set `EXCEL_GRAPH_CLIENT_ID`.
 
 ## Install and build
 
@@ -10,9 +116,10 @@ Node.js 22 or newer is required.
 npm ci
 npm run check
 node dist/src/cli.js --help
+node dist/src/mcp-cli.js --help
 ```
 
-The package runs `npm run build` during `prepare`, so Git and package installs produce `dist/src/cli.js` without Unix-only lifecycle commands. Published package contents are limited to compiled JavaScript, declarations, the README, and the license.
+The package runs `npm run build` during `prepare`, so Git and package installs produce `dist/src/cli.js` and `dist/src/mcp-cli.js` without Unix-only lifecycle commands. Published package contents are limited to compiled JavaScript, declarations, the README, and the license.
 
 ## Authentication
 

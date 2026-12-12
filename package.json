@@ -1,7 +1,7 @@
 {
   "name": "excel-graph-safe-edit",
   "version": "0.1.0",
-  "description": "Safe Microsoft Graph Excel editing and verified file creation.",
+  "description": "Safe Microsoft Graph MCP server and CLI for backup-first Excel and Word editing on OneDrive and SharePoint.",
   "type": "module",
   "types": "./dist/src/index.d.ts",
   "exports": {
@@ -12,7 +12,8 @@
     }
   },
   "bin": {
-    "excel-graph-safe-edit": "dist/src/cli.js"
+    "excel-graph-safe-edit": "dist/src/cli.js",
+    "excel-graph-safe-edit-mcp": "dist/src/mcp-cli.js"
   },
   "files": [
     "dist/src/**/*.js",
@@ -38,8 +39,16 @@
     "mcp",
     "agent"
   ],
-  "author": "",
+  "author": "Mateo Di Loreto",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mdiloreto/excel-graph-safe-edit.git"
+  },
+  "homepage": "https://github.com/mdiloreto/excel-graph-safe-edit#readme",
+  "bugs": {
+    "url": "https://github.com/mdiloreto/excel-graph-safe-edit/issues"
+  },
   "engines": {
     "node": ">=22"
   },
@@ -53,7 +62,9 @@
   },
   "dependencies": {
     "@azure/msal-node": "^5.4.3",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "docx": "9.7.1",
-    "jszip": "3.10.1"
+    "jszip": "3.10.1",
+    "zod": "^4.6.7"
   }
 }
