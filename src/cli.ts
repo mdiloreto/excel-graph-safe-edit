@@ -29,6 +29,7 @@ import {
 } from './word.js';
 import { type VerifiedDriveItem } from './drive.js';
 import { createAndUploadLocalFile } from './local-file.js';
+import { startMcpStdioServer } from './mcp.js';
 
 function usage(): void {
   console.log(`Usage: excel-graph-safe-edit <command> [options]
@@ -52,6 +53,7 @@ Commands:
                                                Safely create, upload, redownload, and verify a DOCX
   upload-file --input-file <secure-local-file> --path <OneDrive/path.vtt> [--drive-id <id>]
                                                Safely create, upload, redownload, and verify a file
+  mcp [--read-only]                            Start the MCP stdio server for Excel, Word, and OneDrive/SharePoint
 
 Options:
   --client-id <id>       Defaults to EXCEL_GRAPH_CLIENT_ID, then MICROSOFT_CLIENT_ID
@@ -61,6 +63,7 @@ Options:
   --cache-key-file <path> Use encrypted MSAL cache and Device Code authentication
   --cache-path <path>     Override encrypted MSAL cache path
   --no-persist           Never read or write the token cache; required on Windows
+  --read-only            Expose only read-only and local-export tools in MCP mode
   --json                 Emit compact JSON where supported
   --help, -h             Show this help
   --                     Treat all remaining arguments as positional values`);
@@ -93,6 +96,7 @@ const COMMAND_OPTIONS: Record<string, ReadonlySet<keyof CliArgs>> = {
   'patch-range': new Set(['item_id', 'drive_id', 'sheet', 'address', 'backup_dir', 'values_json', 'formulas_json']),
   'upload-docx': new Set(['input_json', 'path', 'drive_id']),
   'upload-file': new Set(['input_file', 'path', 'drive_id']),
+  mcp: new Set(['read_only']),
 };
 
 function assertCommandShape(command: string, args: CliArgs): void {
@@ -289,7 +293,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     usage();
     return;
   }
-  const knownCommands = new Set(['init-cache-key', 'login', 'logout', 'whoami', 'search', 'metadata', 'worksheets', 'tables', 'range', 'backup', 'patch-range', 'upload-docx', 'upload-file']);
+  const knownCommands = new Set(['init-cache-key', 'login', 'logout', 'whoami', 'search', 'metadata', 'worksheets', 'tables', 'range', 'backup', 'patch-range', 'upload-docx', 'upload-file', 'mcp']);
   if (!knownCommands.has(command)) throw new Error(`Unknown command: ${command}`);
   assertCommandShape(command, args);
   const callbackPort = parsePort(args.port);
@@ -316,6 +320,23 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       await clearTokenCache();
       jsonOut({ loggedOut: true, cachePath: CACHE_PATH }, args.json);
     }
+    return;
+  }
+  if (command === 'mcp') {
+    assertNoResourceSelector(command, args);
+    await startMcpStdioServer({
+      ...(args.read_only ? { readOnly: true } : {}),
+      authConfigOptions: {
+        clientId: args.client_id,
+        authority: args.authority,
+        scopes: args.scope,
+        noPersist: args.no_persist,
+        port: callbackPort,
+        cacheKeyFile: args.cache_key_file,
+        cachePath: args.cache_path,
+        allowInteractive: false,
+      },
+    });
     return;
   }
 

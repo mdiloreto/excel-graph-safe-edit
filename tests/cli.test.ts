@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseArgs } from '../src/args.js';
-import { commandAllowsInteractiveAuthentication, patchRange, uploadDocx, uploadFile } from '../src/cli.js';
+import { commandAllowsInteractiveAuthentication, main, patchRange, uploadDocx, uploadFile } from '../src/cli.js';
 import { buildAuthConfig } from '../src/config.js';
 import { type LocalBackup } from '../src/backup.js';
 
@@ -151,5 +151,16 @@ describe('upload-file workflow', () => {
       path: 'Class/transcript.vtt',
       driveId: 'drive',
     });
+  });
+});
+
+describe('CLI help', () => {
+  it('documents the mcp command in --help output', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    await main(['--help']);
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    const output = String(logSpy.mock.calls[0]?.[0] ?? '');
+    expect(output).toContain('mcp [--read-only]');
+    expect(output).toContain('--read-only');
   });
 });

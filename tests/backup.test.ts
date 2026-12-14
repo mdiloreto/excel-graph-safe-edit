@@ -2,7 +2,14 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { backupFileName, downloadBackup, hasXlsxSignature, publishBackupFile, validateBackupFile } from '../src/backup.js';
+import {
+  backupFileName,
+  downloadBackup,
+  downloadWordBackup,
+  hasXlsxSignature,
+  publishBackupFile,
+  validateBackupFile,
+} from '../src/backup.js';
 import { buildAuthConfig } from '../src/config.js';
 
 const temporaryDirectories: string[] = [];
@@ -223,5 +230,68 @@ describe('backup helpers', () => {
 
     expect(cancelled).toBe(true);
     expect((await readdir(directory)).filter((name) => name.endsWith('.partial'))).toEqual([]);
+  });
+
+  it('downloads and validates a DOCX backup with .backup.docx suffix, 0600 mode, and item eTag', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'excel-graph-word-backup-'));
+    temporaryDirectories.push(directory);
+    await chmod(directory, 0o700);
+    const docxZip = createMinimalZip([
+      '[Content_Types].xml',
+      '_rels/.rels',
+      'docProps/core.xml',
+      'word/document.xml',
+    ]);
+
+    const backup = await downloadWordBackup(
+      buildAuthConfig({ clientId: 'client', noPersist: true }),
+      'word-item-1',
+      directory,
+      'drive-1',
+      {
+        metadata: async () => ({
+          id: 'word-item-1',
+          name: 'Proposal.docx',
+          webUrl: 'https://example.sharepoint.com/Proposal.docx',
+          eTag: '"etag-v1"',
+        }),
+        token: async () => 'word-token',
+        fetch: async () => new Response(new Uint8Array(docxZip), { status: 200 }),
+      },
+    );
+
+    expect(backup.path.endsWith('.backup.docx')).toBe(true);
+    expect(backup.bytes).toBe(docxZip.length);
+    expect(backup.sha256).toMatch(/^[a-f0-9]{64}$/u);
+    expect(backup.item).toEqual({
+      id: 'word-item-1',
+      name: 'Proposal.docx',
+      webUrl: 'https://example.sharepoint.com/Proposal.docx',
+      driveId: 'drive-1',
+      eTag: '"etag-v1"',
+    });
+    expect((await stat(backup.path)).mode & 0o777).toBe(0o600);
+    expect(await readFile(backup.path)).toEqual(docxZip);
+  });
+
+  it('rejects a DOCX backup missing required DOCX entries and cleans up the partial file', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'excel-graph-word-backup-'));
+    temporaryDirectories.push(directory);
+    await chmod(directory, 0o700);
+    const invalidDocx = createMinimalZip(['[Content_Types].xml', 'xl/workbook.xml']);
+
+    await expect(downloadWordBackup(
+      buildAuthConfig({ clientId: 'client', noPersist: true }),
+      'word-item-bad',
+      directory,
+      undefined,
+      {
+        metadata: async () => ({ id: 'word-item-bad', name: 'NotADocx.docx' }),
+        token: async () => 'word-token',
+        fetch: async () => new Response(new Uint8Array(invalidDocx), { status: 200 }),
+      },
+    )).rejects.toThrow(/DOCX entry is missing/u);
+
+    expect(await readdir(directory)).toEqual([]);
   });
 });
